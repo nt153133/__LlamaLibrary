@@ -34,6 +34,15 @@ public abstract class BotBaseLoader : CompiledLoader<BotBase> { }
 public abstract class PluginLoader : CompiledLoader<IBotPlugin> { }
 public abstract class RoutineLoader : CompiledLoader<CombatRoutine> { }
 
+internal static class LoaderUpdateServer
+{
+    internal const string Global = "https://updates.ffxivbots.com";
+    internal const string China = "https://updates-cn.ffxivbots.com";
+
+    internal static bool IsChinaRegion => OffsetManager.ActiveRegion is ClientRegion.China or ClientRegion.TraditionalChinese;
+    internal static string BaseUrl => IsChinaRegion ? China : Global;
+}
+
 public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : class
 {
     // Shared HTTP client across every loader instance/type (connection pooling, DNS caching).
@@ -85,16 +94,12 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
         : string.Empty;
 
     protected virtual string ChineseDataUrl =>
-        $"http://update.ffxivbots.com:3000/Download/cn?product={Uri.EscapeDataString(ProjectName)}&force={(ForceChineseDownload ? "true" : "false")}{ReleaseRequestQuery}";
-    protected virtual string GlobalDataUrl => $"http://update.ffxivbots.com:3000/Download?product={Uri.EscapeDataString(ProjectName)}{ReleaseRequestQuery}";
+        $"{LoaderUpdateServer.China}/Download/cn?product={Uri.EscapeDataString(ProjectName)}&force={(ForceChineseDownload ? "true" : "false")}{ReleaseRequestQuery}";
+    protected virtual string GlobalDataUrl => $"{LoaderUpdateServer.Global}/Download?product={Uri.EscapeDataString(ProjectName)}{ReleaseRequestQuery}";
 
-#if RB_CN || RB_TC
-    protected virtual string DataUrl => ChineseDataUrl;
-#else
-    protected virtual string DataUrl => GlobalDataUrl;
-#endif
+    protected virtual string DataUrl => LoaderUpdateServer.IsChinaRegion ? ChineseDataUrl : GlobalDataUrl;
 
-    protected virtual string VersionUrl => $"http://update.ffxivbots.com:3000/version?product={Uri.EscapeDataString(ProjectName)}{ReleaseRequestQuery}";
+    protected virtual string VersionUrl => $"{LoaderUpdateServer.BaseUrl}/version?product={Uri.EscapeDataString(ProjectName)}{ReleaseRequestQuery}";
     protected virtual bool Debug => false;
     private FileInfo? _compiledAssembly;
     protected FileInfo CompiledAssembly => _compiledAssembly ??= new FileInfo(Path.Combine(LocalFolderName, CompiledAssemblyName));
@@ -102,7 +107,7 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
     protected virtual LogLevel LogLevel => LogLevel.Information;
     protected virtual List<(string Name, Assembly Assembly)> AddedAssemblies => new();
 
-    protected virtual string CheckUrl => $"http://update.ffxivbots.com:3000/Version/check?product={Uri.EscapeDataString(ProjectName)}&version=";
+    protected virtual string CheckUrl => $"{LoaderUpdateServer.BaseUrl}/Version/check?product={Uri.EscapeDataString(ProjectName)}&version=";
 
     private LoaderCheckOutcome _lastCheckOutcome;
 
@@ -497,10 +502,7 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
         var checkUrl = CheckUrl + Uri.EscapeDataString(localVersion.ToString()) + BuildCheckIdentityQuery();
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Head, checkUrl);
-            using var response = await SharedHttpClient
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead)
-                .ConfigureAwait(false);
+            using var response = await SendVersionRequestAsync(HttpMethod.Head, checkUrl).ConfigureAwait(false);
 
             var statusCode = (int)response.StatusCode;
             var resolvedChannel = TryFirstHeader(response.Headers, "X-Release-Channel");
@@ -538,9 +540,7 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
                 var downloadUrl = TryFirstHeader(response.Headers, "X-Download-Url");
                 var chinaUrl = TryFirstHeader(response.Headers, "X-China-Url");
 
-                bool useChinaUrl = ForceChineseDownload
-                    || OffsetManager.ActiveRegion == ClientRegion.China
-                    || OffsetManager.ActiveRegion == ClientRegion.TraditionalChinese;
+                bool useChinaUrl = ForceChineseDownload || LoaderUpdateServer.IsChinaRegion;
 
                 if (useChinaUrl)
                 {
@@ -584,6 +584,26 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
             _lastCheckOutcome = LoaderCheckOutcome.Failed;
             return (null, null);
         }
+    }
+
+    private async Task<HttpResponseMessage> SendVersionRequestAsync(HttpMethod method, string url)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        var host = request.RequestUri is { IsAbsoluteUri: true } uri ? uri.Host : "(unknown host)";
+        var timer = Stopwatch.StartNew();
+        HttpResponseMessage response;
+        try
+        {
+            response = await SharedHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            Log.Error($"Update check {method} {host} failed after {timer.ElapsedMilliseconds} ms ({e.GetType().Name}).");
+            throw;
+        }
+
+        Log.Information($"Update check {method} {host} returned HTTP {(int)response.StatusCode} in {timer.ElapsedMilliseconds} ms.");
+        return response;
     }
 
     private string BuildCheckIdentityQuery()
@@ -652,8 +672,7 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
 
     protected virtual async Task<(MemoryStream? Stream, string? ContentType)> Download()
     {
-        if (OffsetManager.ActiveRegion == ClientRegion.China ||
-            OffsetManager.ActiveRegion == ClientRegion.TraditionalChinese)
+        if (LoaderUpdateServer.IsChinaRegion)
         {
             ForceChineseDownload = true;
         }
@@ -764,9 +783,7 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
     {
         try
         {
-            using var response = await SharedHttpClient
-                .GetAsync(VersionUrl, HttpCompletionOption.ResponseHeadersRead)
-                .ConfigureAwait(false);
+            using var response = await SendVersionRequestAsync(HttpMethod.Get, VersionUrl).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var versionStr = (await response.Content.ReadAsStringAsync().ConfigureAwait(false)).Trim();
             if (Version.TryParse(versionStr, out var version))
@@ -936,7 +953,6 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
 
 public static class CompiledLoaderReleaseChannels
 {
-    private const string ReleaseStatusUrl = "http://update.ffxivbots.com:3000/Release/status";
     private const string SelectorMarker = "LL_RELEASE_CHANNEL";
     private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly Regex SelectorRegex = new(
@@ -950,7 +966,7 @@ public static class CompiledLoaderReleaseChannels
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(product);
         ArgumentException.ThrowIfNullOrWhiteSpace(runtime);
-        var url = $"{ReleaseStatusUrl}?product={Uri.EscapeDataString(product)}&runtime={Uri.EscapeDataString(runtime)}";
+        var url = $"{LoaderUpdateServer.BaseUrl}/Release/status?product={Uri.EscapeDataString(product)}&runtime={Uri.EscapeDataString(runtime)}";
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         using var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
