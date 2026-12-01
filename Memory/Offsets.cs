@@ -1422,9 +1422,7 @@ namespace LlamaLibrary.Memory
         [Offset("Search 48 89 5C 24 ? 56 48 83 EC 20 0F B6 DA 40 32 F6", Name = "MobHunt.IsMarkBillUnlocked")]
         internal static IntPtr CheckMobBoardUnlocked;
 
-        //7.4
-        [Offset("Search E8 ? ? ? ? 8B 53 ? 41 B9 ? ? ? ? 33 C9 TraceCall", Name = "ExdModule.GetBNpcNameRowByIndex")]
-        [OffsetTC("Search 48 83 EC 28 48 8B 05 ? ? ? ? 44 8B C1 BA 2f 00 00 00 48 8B 88 ? ? ? ? E8 ? ? ? ? 48 85 C0 75 05 48 83 C4 28 ", Name = "ExdModule.GetBNpcNameRowByIndex")]
+        [Offset("Search E8 ? ? ? ? 8B ? ? 41 B9 ? ? ? ? 33 C9 48 8B ? TraceCall", Name = "ExdModule.GetBNpcNameRowByIndex", MaintenancePriority = 99)]
         internal static IntPtr Client__ExdData__getBNpcName;
 
         [Offset("Search E8 ? ? ? ? 48 85 C0 74 ? 0F B6 40 ? 3B E8 TraceCall", Name = "ExdModule.GetMobHuntOrderSubRowById")]
@@ -2019,10 +2017,10 @@ namespace LlamaLibrary.Memory
         [Offset("Search 88 46 ? 41 0F B6 46 ? 88 46 ? 41 0F B6 46 ? 88 46 ? 49 8B 46 ? Add 2 Read8", Name = "InfoProxyFreeCompany.GrandCompany")]
         public static int FreeCompanyGrandCompany;
 
-        [Offset("Search E8 ? ? ? ? 44 0F B6 87 ? ? ? ? BA ? ? ? ? 44 0F B6 C8 TraceCall", Name = "InfoProxyFreeCompany.GetMaxInactiveActions")]
+        [Offset("Search 49 8B CD E8 ? ? ? ? 44 0F B6 87 ? ? ? ? BA ? ? ? ? 44 0F B6 C8 Add 3 TraceCall", Name = "InfoProxyFreeCompany.GetMaxInactiveActions")]
         public static IntPtr FreeCompanyMaxInactiveActionsFunction;
 
-        [Offset("Search E8 ? ? ? ? 44 0F B6 83 88 09 00 00 TraceCall", Name = "InfoProxyFreeCompany.GetMaxActiveActions")]
+        [Offset("Search E8 ? ? ? ? 44 0F B6 ? 88 09 00 00 TraceCall", Name = "InfoProxyFreeCompany.GetMaxActiveActions")]
         public static IntPtr FreeCompanyMaxActiveActionsFunction;
 
         //7.5
