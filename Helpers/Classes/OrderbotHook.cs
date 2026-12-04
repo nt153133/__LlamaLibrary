@@ -257,6 +257,6 @@ public abstract class OrderbotHook : Decorator
     /// </returns>
     public static bool DefaultBusyCheck()
     {
-        return MovementManager.IsMoving || MovementManager.IsOccupied || Core.Me.InCombat || !Core.Me.IsAlive || DutyManager.InInstance || FateManager.WithinFate;
+        return MovementManager.IsMoving || MovementManager.IsOccupied || Core.Me.InCombat || !Core.Me.IsAlive || DutyManager.InInstance || FateManager.WithinFate || DirectorManager.GetRawDirectors.Any(d => d?.DirectorType == (DirectorType)0x8009) ;
     }
 }
