@@ -218,11 +218,44 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
             Log.Verbose("Release channels disabled; using legacy update routing.");
         }
 
+        var managed = new ManagedReleaseUpdater(SharedHttpClient, LocalFolderName, CompiledAssemblyName);
+        FileStream updateLock;
+        try
+        {
+            updateLock = ManagedReleaseUpdater.Lock(LocalFolderName);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"Could not lock the update directory for {ProjectName}. Keeping the installed release.");
+            return false;
+        }
+        using var updateGuard = updateLock;
+        try
+        {
+            managed.Recover();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"Could not recover the update directory for {ProjectName}. {exception.Message}");
+            return false;
+        }
         var assemblyPath = CompiledAssembly.FullName;
 
         if (File.Exists(assemblyPath) && IsFileLocked(assemblyPath))
         {
             Log.Error($"Cannot update {ProjectName} because the compiled assembly is currently in use by another process.");
+            return false;
+        }
+
+        try
+        {
+            bool? result = await managed.Update(CheckUrl, BuildCheckIdentityQuery(), GetLocalVersion).ConfigureAwait(false);
+            if (result.HasValue) return result.Value;
+        }
+        catch (Exception exception)
+        {
+            Log.Warning($"Managed update failed for {ProjectName}. Keeping the installed release.");
+            Log.Exception(exception);
             return false;
         }
 
@@ -847,12 +880,11 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
             Log.Information($"Loading {ProjectName}...");
             LocalFolderName = directory;
             _compiledAssembly = null;
-            Directory.CreateDirectory(LocalFolderName);
-
             if (!Debug)
             {
                 await Update().ConfigureAwait(false);
             }
+            Directory.CreateDirectory(LocalFolderName);
 
             UnblockAll();
 
