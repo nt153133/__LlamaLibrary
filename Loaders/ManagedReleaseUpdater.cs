@@ -26,6 +26,8 @@ internal sealed class ManagedReleaseUpdater(HttpClient http, string folder, stri
     private string Work => WorkDirectory(target);
     private string Backup => Path.Combine(Work, "backup");
 
+    internal Action<string>? ReportInstalled { get; init; }
+
     // RebornBuddy's recursive source compiler skips obj directories.
     private static string WorkDirectory(string full) =>
         Path.Combine(Path.GetDirectoryName(full)!, "obj", "LlamaLibrary.Updater", Path.GetFileName(full));
@@ -105,6 +107,9 @@ internal sealed class ManagedReleaseUpdater(HttpClient http, string folder, stri
                     throw new RetryRelease(TimeSpan.Zero);
                 File.WriteAllText(Path.Combine(staging, InstalledMarker), release.ReleaseId);
                 Install(staging);
+                ReportInstalled?.Invoke(fresh
+                    ? $"Installed version {release.Version} (managed release {release.ReleaseId[..12]})."
+                    : $"Updated from {local?.ToString() ?? "an unknown version"} to {release.Version} (managed release {release.ReleaseId[..12]}).");
                 return true;
             }
             catch (RetryRelease retry)

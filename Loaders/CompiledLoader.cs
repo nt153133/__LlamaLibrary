@@ -218,7 +218,10 @@ public abstract class CompiledLoader<T> : IDisposable, IAddonProxy<T> where T : 
             Log.Verbose("Release channels disabled; using legacy update routing.");
         }
 
-        var managed = new ManagedReleaseUpdater(SharedHttpClient, LocalFolderName, CompiledAssemblyName);
+        var managed = new ManagedReleaseUpdater(SharedHttpClient, LocalFolderName, CompiledAssemblyName)
+        {
+            ReportInstalled = message => Log.Information(message)
+        };
         FileStream updateLock;
         try
         {
